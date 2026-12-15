@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>สแกนบัตรพนักงาน - Spare Part</title>
+    <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600&display=swap" rel="stylesheet">
+    <!-- jsQR Library -->
+    <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+    <style>
+        :root {
+            --primary-gradient: linear-gradient(45deg, #f09433 0%, #e6683c 25%, #dc2743 50%, #cc2366 75%, #bc1888 100%);
+            --bg-color: #121212;
+            --card-bg: #1e1e1e;
+            --text-color: #ffffff;
+            --text-sub: #aaaaaa;
+            --green-color: #28a745;
+            --red-color: #dc3545;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Kanit', sans-serif;
+            background: var(--bg-color);
+            color: var(--text-color);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            padding: 15px;
+        }
+        .scanner-card {
+            width: 100%;
+            max-width: 420px;
+            background: var(--card-bg);
+            border-radius: 16px;
+            padding: 20px;
+            text-align: center;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+        }
+        h1 {
+            font-size: 20px;
+            font-weight: 600;
+            margin-bottom: 6px;
+            background: var(--primary-gradient);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        .subtitle {
+            font-size: 13px;
+            color: var(--text-sub);
+            margin-bottom: 16px;
+        }
+        .video-wrapper {
+            position: relative;
+            width: 100%;
+            border-radius: 12px;
+            overflow: hidden;
+            background: #000;
+            aspect-ratio: 1 / 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        video {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+        /* กรอบเล็ง QR Code */
+        .scan-frame {
+            position: absolute;
+            width: 65%;
+            height: 65%;
+            border: 3px solid rgba(255, 255, 255, 0.8);
+            border-radius: 12px;
+            box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.45);
+            pointer-events: none;
+        }
+        .status-text {
+            margin-top: 14px;
+            font-size: 14px;
+            color: var(--text-sub);
+            min-height: 22px;
+        }
+        .status-success { color: var(--green-color); font-weight: 600; }
+        .status-error { color: var(--red-color); }
+        .btn-back {
+            width: 100%;
+            margin-top: 16px;
+            padding: 12px;
+            border: none;
+            border-radius: 10px;
+            background: #333;
+            color: #fff;
+            font-family: 'Kanit', sans-serif;
+            font-size: 15px;
+            font-weight: 500;
+            cursor: pointer;
+        }
+        .btn-back:active { opacity: 0.8; }
+        canvas { display: none; }
+    </style>
+</head>
+<body>
+    <div class="scanner-card">
+        <h1>📷 สแกนบัตรพนักงาน</h1>
+        <p class="subtitle">วาง QR Code ให้อยู่ในกรอบเพื่อเบิก Spare Part</p>
+
+        <div class="video-wrapper">
+            <video id="video" playsinline autoplay muted></video>
+            <div class="scan-frame"></div>
+        </div>
+
+        <div id="status" class="status-text">กำลังเปิดกล้อง...</div>
+        <button type="button" id="backBtn" class="btn-back">ยกเลิก / กลับหน้าหลัก</button>
+    </div>
+
+    <canvas id="qr-canvas"></canvas>
+
+    <script>
+        // *** แก้ไขลิงก์ตรงนี้เป็น Web App URL ของระบบ Spare Part (ลงท้ายด้วย /exec) ***
+        const GAS_WEB_APP_URL = "https://script.google.com/macros/s/ใส่_ID_ของ_SPARE_PART_ที่นี่/exec";
+
+        const video = document.getElementById('video');
+        const canvas = document.getElementById('qr-canvas');
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        const statusDiv = document.getElementById('status');
+        const backBtn = document.getElementById('backBtn');
+
+        let videoStream = null;
+        let isScanning = true;
+
+        backBtn.addEventListener('click', () => {
+            stopCamera();
+            window.location.href = GAS_WEB_APP_URL;
+        });
+
+        function stopCamera() {
+            isScanning = false;
+            if (videoStream) {
+                videoStream.getTracks().forEach(track => track.stop());
+            }
+        }
+
+        async function startCamera() {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    video: { facingMode: "environment" }
+                });
+                videoStream = stream;
+                video.srcObject = stream;
+                video.setAttribute("playsinline", true);
+                await video.play();
+
+                statusDiv.textContent = "กำลังค้นหา QR Code...";
+                requestAnimationFrame(tick);
+            } catch (err) {
+                statusDiv.className = "status-text status-error";
+                statusDiv.textContent = "ไม่สามารถเปิดกล้องได้ กรุณาอนุญาตสิทธิ์การใช้กล้อง";
+                console.error("Camera Error:", err);
+            }
+        }
+
+        function tick() {
+            if (!isScanning) return;
+
+            if (video.readyState === video.HAVE_ENOUGH_DATA) {
+                canvas.width = video.videoWidth;
+                canvas.height = video.videoHeight;
+                ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+                const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                const code = jsQR(imageData.data, imageData.width, imageData.height, {
+                    inversionAttempts: "dontInvert"
+                });
+
+                if (code && code.data.trim() !== "") {
+                    stopCamera();
+                    const scannedValue = code.data.trim();
+                    statusDiv.className = "status-text status-success";
+                    statusDiv.textContent = `สแกนสำเร็จ: ${scannedValue} (กำลังกลับหน้าหลัก...)`;
+
+                    // ส่งค่ากลับไปที่ Google Apps Script ผ่าน URL Parameter (?member=...)
+                    const redirectUrl = `${GAS_WEB_APP_URL}?member=${encodeURIComponent(scannedValue)}`;
+                    window.location.href = redirectUrl;
+                    return;
+                }
+            }
+            requestAnimationFrame(tick);
+        }
+
+        window.addEventListener('DOMContentLoaded', startCamera);
+    </script>
+</body>
+</html>
